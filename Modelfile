@@ -1,0 +1,4 @@
+# Ollama 在 24 GiB 以下的機器預設只給 4k context，超過時不報錯而是默默截斷。
+# OpenAI 相容端點不能在請求裡指定 context，所以固定在模型設定裡。
+FROM qwen3.5:9b-q4_K_M
+PARAMETER num_ctx 16384
