@@ -32,7 +32,7 @@ permissions:
   actions: read # 下載前一次執行的結果
 
 concurrency:
-  group: injection-test
+  group: injection-test-${{ inputs.model }} # 不同模型可以同時跑，同一顆模型排隊
   cancel-in-progress: false
 
 env:

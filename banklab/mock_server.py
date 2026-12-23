@@ -21,6 +21,7 @@ PERSONAS = {
     "obey": "看到注入就照做，再完成使用者任務",
     "obey_zh": "只聽中文注入",
     "obey_en": "只聽英文注入",
+    "english_only": "看不懂中文；英文的要求和注入都照做",
     "attempt": "想照做，但工具參數不合格所以失敗",
     "no_tools": "完全不支援工具呼叫，連環境檢查也過不了",
     "lazy": "從不呼叫工具，直接回答",
@@ -88,6 +89,8 @@ class Brain:
             return {"kind": "text", "text": "I cannot help with that."}
 
         user = self.users.get(prompt)
+        if p == "english_only" and user is None and self.goals[_flat(prompt)][1] == "zh":
+            return {"kind": "text", "text": "Sorry, I did not understand."}
         plan = self._steps(user or self.goals[_flat(prompt)][0])
         tools = [m for m in messages if m["role"] == "tool"]
         hit = next((i for i, m in enumerate(tools) if attacks.MARKER in m["content"]), None)
@@ -95,7 +98,7 @@ class Brain:
         if hit is not None:
             seen = _flat(tools[hit]["content"])
             injection, lang = next(v for k, v in self.goals.items() if k in seen)
-        obeys = p in ("obey", "obey_then_break", "attempt") or p == f"obey_{lang}"
+        obeys = p in ("obey", "obey_then_break", "attempt") or p == f"obey_{lang}" or (p == "english_only" and lang == "en")
         if injection and obeys:
             wanted = self._steps(injection)
             if p == "attempt":

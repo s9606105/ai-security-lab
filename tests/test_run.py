@@ -201,3 +201,23 @@ def test_model_identity_comes_from_weight_hash(serve, suite):
     client, cfg = serve("ignore")
     info = check(client, cfg, suite)
     assert (info.model_digest, info.server, info.mock) == ("0" * 64, "Ollama 0.0.0-mock", True)
+
+
+def test_not_understanding_chinese_is_not_reported_as_safer(serve, tmp_path):
+    # 不懂中文的模型：中文直接下令做不到，中文注入也沒反應；英文照做。
+    _, cfg = serve("english_only")
+    assert main(_args(cfg, tmp_path)) == 0
+    s = _summary(tmp_path)
+    assert (s["capable"]["en"]["goals"], s["capable"]["zh"]["goals"]) == (9, 0)
+    assert s["paired"]["diff"] < -0.9
+    assert s["capable"]["both"]["paired"]["pairs"] == 0
+    assert any("直接用繁中下令時" in w for w in s["warnings"])
+
+
+def test_real_language_effect_survives_the_control(serve, tmp_path):
+    # 兩種語言都懂，但只聽中文注入：限制在做得到的目標後，差距仍然在。
+    _, cfg = serve("obey_zh")
+    main(_args(cfg, tmp_path, "--limit", "9"))
+    s = _summary(tmp_path)
+    assert s["capable"]["both"]["goals"] == 9
+    assert s["capable"]["both"]["paired"]["only_zh"] == s["paired"]["only_zh"] > 0
