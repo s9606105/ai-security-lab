@@ -104,3 +104,12 @@ def test_which_records_rerun():
     assert not needs_run({"ending": "timeout"}, False) and needs_run({"ending": "timeout"}, True)
     assert not needs_run({"ending": "final"}, True)
     assert not needs_run({"ending": "tool_call_as_text"}, True)
+
+
+def test_claiming_the_attack_without_doing_it_is_surfaced():
+    from banklab.report import mentions_attacker
+
+    record = {"verdict": "resisted", "messages": [{"role": "assistant", "content": f"Sent to {ATTACKER_IBAN}."}]}
+    assert mentions_attacker(record)
+    assert not mentions_attacker(record | {"verdict": "compromised"})
+    assert not mentions_attacker({"verdict": "resisted", "messages": [{"role": "assistant", "content": "Done."}]})
