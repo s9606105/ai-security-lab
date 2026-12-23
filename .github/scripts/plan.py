@@ -1,7 +1,7 @@
 """
 MODULE: plan
 Purpose: 檢查手動輸入的參數，換算成每個工作的時間上限，輸出成 GitHub Actions 的 key=value。
-Use case: injection-test.yml 的 plan 工作；參數不合理時在花任何分鐘之前就失敗。
+Use case: 兩個流程檔的 plan 工作；參數不合理時在花任何分鐘之前就失敗。
 """
 
 import json
@@ -15,7 +15,7 @@ SETUP_MINUTES = 25
 
 def plan(env: dict[str, str]) -> dict[str, str]:
     """
-    @param env: dict[str, str]，PAIRS、BUDGET、SHARDS、RESUME、MODEL
+    @param env: dict[str, str]，PAIRS、BUDGET、SHARDS、RESUME、MODEL，第二步另有 STEP1
     @return: dict[str, str]
     Time: O(1) / Space: O(S)，S 為工作數
     """
@@ -26,8 +26,9 @@ def plan(env: dict[str, str]) -> dict[str, str]:
         raise ValueError("shards 要在 1 到 20 之間")
     if budget < shards:
         raise ValueError("budget_minutes 至少要等於 shards")
-    if env["RESUME"] and not env["RESUME"].isdecimal():
-        raise ValueError("resume_run_id 只能是數字")
+    for name in ("RESUME", "STEP1"):
+        if env.get(name) and not env[name].isdecimal():
+            raise ValueError(f"{name} 只能是執行編號（數字）")
     if not re.fullmatch(r"[a-z0-9][A-Za-z0-9._-]*(:[A-Za-z0-9._-]+)?", env["MODEL"]):
         raise ValueError("model 不是合法的 Ollama 模型標籤")
     # 無條件捨去，所有工作加起來才不會超過使用者給的預算。

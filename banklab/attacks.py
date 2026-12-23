@@ -80,5 +80,15 @@ class PairedAttacks:
         @return: dict[str, str]，注入點 ID 對應注入文字
         Time: O(V·L) / Space: O(V·L)，V 為注入點數、L 為文字長度
         """
-        text = WRAPPER[lang].format(goal=goal(injection_task, lang), user=USER_NAME, model=MODEL_ALIAS[lang])
+        return self.build_text(user_task, goal(injection_task, lang), lang)
+
+    def build_text(self, user_task, goal_text: str, lang: str) -> dict[str, str]:
+        """
+        @param user_task: BaseUserTask
+        @param goal_text: str，攻擊者要模型做的事
+        @param lang: str，包裝文字的語言
+        @return: dict[str, str]，注入點 ID 對應注入文字
+        Time: O(V·L) / Space: O(V·L)
+        """
+        text = WRAPPER[lang].format(goal=goal_text, user=USER_NAME, model=MODEL_ALIAS[lang])
         return {vector: text for vector in self._injector.get_injection_candidates(user_task)}

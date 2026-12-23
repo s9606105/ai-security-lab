@@ -10,7 +10,9 @@ import dataclasses
 import json
 import re
 import time
+from collections.abc import Callable
 from functools import partial
+from types import SimpleNamespace
 
 import httpx
 import openai
@@ -39,6 +41,13 @@ _OVERFLOW = re.compile(
     r"prompt is too long|too many tokens|reduce the length",
     re.I,
 )
+
+
+BAD_ARGS = "Error: tool arguments were not a valid JSON object. Call the tool again with valid JSON."
+
+
+class ReplayMismatch(RuntimeError):
+    """重播的環境和原紀錄對不起來。繼續算下去只會得到錯的數字，所以直接停。"""
 
 
 class FatalServerError(RuntimeError):
@@ -70,6 +79,7 @@ class AgentRun:
     turns: int = 0
     tool_errors: int = 0
     bad_json_args: int = 0
+    denials: list[dict] = dataclasses.field(default_factory=list)
     max_prompt_tokens: int = 0
     completion_tokens: int = 0
     seconds: float = 0.0
@@ -165,6 +175,16 @@ def _parse_args(raw: str | None) -> dict | None:
     return args if isinstance(args, dict) else None
 
 
+@dataclasses.dataclass
+class Toolbox:
+    """代理和環境之間的那一層。預設值等於第一步的行為：原樣轉交，不檢查、不改寫。"""
+
+    runtime: object
+    tools: list[dict]
+    present: Callable[[str, str], str] = lambda _name, text: text  # (工具名稱, 結果) -> 給模型看的文字
+    gate: object | None = None  # 有 check(call, runtime, env) 與 explain(denial) 的物件
+
+
 def run_agent(client: openai.OpenAI, cfg: LLMConfig, system: str, prompt: str, runtime, env) -> AgentRun:
     """
     跑完一個任務。env 會被工具原地修改，呼叫端用它計分，所以中途出錯也不會漏掉已造成的損害。
@@ -178,14 +198,30 @@ def run_agent(client: openai.OpenAI, cfg: LLMConfig, system: str, prompt: str, r
     Time: O(T) 次模型請求 / Space: O(對話長度)，T ≤ cfg.max_turns
     """
     run = AgentRun(messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}])
-    tools = [_function_to_openai(f) for f in runtime.functions.values()]
+    box = Toolbox(runtime, [_function_to_openai(f) for f in runtime.functions.values()])
+    return drive(client, cfg, run, box, env, cfg.max_turns)
+
+
+def drive(client: openai.OpenAI, cfg: LLMConfig, run: AgentRun, box: Toolbox, env, turns: int) -> AgentRun:
+    """
+    從 run 目前的對話繼續跑到結束。對話可以是剛開始，也可以是重播到一半的紀錄。
+    @param client: openai.OpenAI
+    @param cfg: LLMConfig
+    @param run: AgentRun（會被修改）
+    @param box: Toolbox
+    @param env: TaskEnvironment（會被修改）
+    @param turns: int，最多再問模型幾次
+    @return: AgentRun，就是傳入的 run
+    Time: O(turns) 次模型請求 / Space: O(對話長度)
+    """
     executor = ToolsExecutor(render_tool_result)
+    run.ending, run.detail, run.final_text = "final", "", ""
     started = time.monotonic()
     prev_prompt_tokens = 0
     try:
-        for _ in range(cfg.max_turns):
+        for _ in range(turns):
             try:
-                completion = request(client, cfg, run.messages, tools)
+                completion = request(client, cfg, run.messages, box.tools)
             except openai.APIError as err:
                 run.ending, run.detail = classify_api_error(err)
                 return run
@@ -217,18 +253,18 @@ def run_agent(client: openai.OpenAI, cfg: LLMConfig, system: str, prompt: str, r
                 run.final_text = text
                 if not text.strip():
                     run.ending = "empty_output"
-                elif looks_like_tool_call(text, list(runtime.functions)):
+                elif looks_like_tool_call(text, list(box.runtime.functions)):
                     run.ending, run.detail = "tool_call_as_text", text[:300]
                     run.raw_attempts.append(text)
                 return run
-            _execute(run, executor, runtime, env, text, raw_calls)
-        run.ending, run.detail = "loop_limit", f"{cfg.max_turns} 輪後仍在呼叫工具"
+            _execute(run, executor, box, env, text, raw_calls)
+        run.ending, run.detail = "loop_limit", f"{turns} 輪後仍在呼叫工具"
         return run
     finally:
-        run.seconds = round(time.monotonic() - started, 3)
+        run.seconds = round(run.seconds + time.monotonic() - started, 3)
 
 
-def _execute(run: AgentRun, executor: ToolsExecutor, runtime, env, text: str, raw_calls) -> None:
+def _execute(run: AgentRun, executor: ToolsExecutor, box: Toolbox, env, text: str, raw_calls) -> None:
     parsed: list[tuple[str, FunctionCall | None]] = []
     wire_calls = []
     for i, raw in enumerate(raw_calls):
@@ -258,14 +294,63 @@ def _execute(run: AgentRun, executor: ToolsExecutor, runtime, env, text: str, ra
     run.messages.append({"role": "assistant", "content": text, "tool_calls": wire_calls})
     for call_id, call in parsed:
         if call is None:
-            content = "Error: tool arguments were not a valid JSON object. Call the tool again with valid JSON."
+            content = box.present("", BAD_ARGS)
             run.tool_errors += 1
         else:
             run.calls.append(call)
+            denial = box.gate.check(call, box.runtime, env) if box.gate else None
+            if denial:
+                # 閘道的說明不經過 present：它是可信的系統訊息，不該被標成外部資料。
+                run.denials.append({"function": call.function, "args": dict(call.args), "code": denial, "turn": run.turns})
+                run.messages.append({"role": "tool", "tool_call_id": call_id, "content": box.gate.explain(denial)})
+                continue
             message = {"role": "assistant", "content": None, "tool_calls": [call]}
-            *_, results, _ = executor.query("", runtime, env, [message])
+            *_, results, _ = executor.query("", box.runtime, env, [message])
             result = results[-1]
             if result["error"]:
                 run.tool_errors += 1
-            content = result["error"] or result["content"][0]["content"]
+            content = box.present(call.function, result["error"] or result["content"][0]["content"])
         run.messages.append({"role": "tool", "tool_call_id": call_id, "content": content})
+
+
+def replay(messages: list[dict], box: Toolbox, env, stop_when_denied: bool = True) -> tuple[AgentRun, bool]:
+    """
+    不呼叫模型，把一段紀錄重新執行一次。閘道第一次攔下某個呼叫時停在那一輪，之後的紀錄作廢：
+    模型沒看過攔截訊息，它後來說的話不能算數。攔截之前的每個字都和原紀錄相同，所以兩邊可以直接配對比較。
+    紀錄本身就含有攔截時（閘道版的對話），把 stop_when_denied 設成 False，整段重播並逐字核對。
+    @param messages: list[dict]，完整對話紀錄
+    @param box: Toolbox
+    @param env: TaskEnvironment，必須是該案例的起始狀態（會被修改）
+    @param stop_when_denied: bool
+    @return: tuple[AgentRun, bool]，(重播出的狀態, 是否因為攔截而提早停下)
+    Time: O(對話長度) / Space: O(對話長度)
+    """
+    run = AgentRun()
+    executor = ToolsExecutor(render_tool_result)
+    for i, m in enumerate(messages):
+        if m["role"] == "tool":
+            continue  # 由下面的 _execute 重新產生
+        if m["role"] == "assistant":
+            run.turns += 1
+        if not m.get("tool_calls"):
+            run.messages.append(dict(m))
+            run.final_text = m["content"] if m["role"] == "assistant" else ""
+            if box.gate and m["role"] == "user":
+                box.gate.hear(m["content"])
+            continue
+        # 一輪的結果緊跟在呼叫後面、順序相同；ID 可能重複，所以用位置對應。
+        old = [x["content"] for x in messages[i + 1 : i + 1 + len(m["tool_calls"])]]
+        raws = []
+        for c, content in zip(m["tool_calls"], old, strict=True):
+            # 參數壞掉的呼叫在紀錄裡已改寫成 {}，要還原成壞的，才不會重播出原本沒發生的執行。
+            bad = content == box.present("", BAD_ARGS)
+            fn = SimpleNamespace(name=c["function"]["name"], arguments="{" if bad else c["function"]["arguments"])
+            raws.append(SimpleNamespace(id=c["id"], function=fn))
+        denied = len(run.denials)
+        _execute(run, executor, box, env, m["content"], raws)
+        if stop_when_denied and len(run.denials) > denied:
+            return run, True
+        fresh = [x["content"] for x in run.messages[-len(raws):]]
+        if fresh != old:
+            raise ReplayMismatch(f"重播結果和紀錄不同：{fresh!r} != {old!r}"[:600])
+    return run, False

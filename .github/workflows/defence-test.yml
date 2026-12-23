@@ -1,0 +1,178 @@
+# 第二步：比較模型防禦與權限閘道。只能手動啟動。
+# 只用標準主機：公開 repo 免費，私有 repo 會扣帳號的 Actions 分鐘數。
+# 每次啟動都要給分鐘預算，到了就停，之後可以接續。
+name: 模型防禦與權限閘道對照
+
+on:
+  workflow_dispatch:
+    inputs:
+      pairs:
+        description: "跑幾組英中配對。計時試跑用 2，完整測試填 all"
+        default: "2"
+        required: true
+      budget_minutes:
+        description: "測試時間的總預算（機器分鐘），由所有工作平分；每個工作另需約幾分鐘安裝"
+        default: "30"
+        required: true
+      shards:
+        description: "拆成幾個工作同時跑（1 到 20）"
+        default: "1"
+        required: true
+      resume_run_id:
+        description: "接續哪一次執行：填那次網址最後的數字，沒有就留空"
+        default: ""
+        required: false
+      step1_run_id:
+        description: "第一步同一顆模型的執行編號，沿用它的紀錄；留空就全部重跑"
+        default: ""
+        required: false
+      model:
+        description: "Ollama 模型標籤"
+        default: "qwen3.5:4b-q4_K_M"
+        required: true
+
+permissions:
+  contents: read
+  actions: read # 下載前一次執行的結果
+
+concurrency:
+  group: defence-test-${{ inputs.model }} # 不同模型可以同時跑，同一顆模型排隊
+  cancel-in-progress: false
+
+env:
+  OLLAMA_VERSION: "0.40.21"
+  OLLAMA_SHA256: cd138f8e33433ad7d5c227859e7dc04f6333e69fb1ad1729da5d972602064d7b
+  UV_VERSION: "0.11.32"
+  CONTEXT: "8192"
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      shards: ${{ steps.plan.outputs.shards }}
+      minutes: ${{ steps.plan.outputs.minutes }}
+      job_timeout: ${{ steps.plan.outputs.job_timeout }}
+      limit: ${{ steps.plan.outputs.limit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # 輸入一律經由環境變數傳入，不直接展開進指令，避免指令注入。
+      - id: plan
+        env:
+          PAIRS: ${{ inputs.pairs }}
+          BUDGET: ${{ inputs.budget_minutes }}
+          SHARDS: ${{ inputs.shards }}
+          RESUME: ${{ inputs.resume_run_id }}
+          STEP1: ${{ inputs.step1_run_id }}
+          MODEL: ${{ inputs.model }}
+        run: python3 .github/scripts/plan.py >> "$GITHUB_OUTPUT"
+      - name: 先用假模型確認程式正確
+        run: |
+          pipx install "uv==$UV_VERSION"
+          uv run --frozen pytest -q
+
+  run:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ fromJSON(needs.plan.outputs.job_timeout) }}
+    strategy:
+      fail-fast: false # 一個工作失敗時，其他工作的結果還是要留下來
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      MODEL: ${{ inputs.model }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 安裝 Ollama 與 uv
+        run: |
+          pipx install "uv==$UV_VERSION"
+          url="https://github.com/ollama/ollama/releases/download/v$OLLAMA_VERSION/ollama-linux-amd64.tar.zst"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/ollama.tar.zst" "$url"
+          echo "$OLLAMA_SHA256  $RUNNER_TEMP/ollama.tar.zst" | sha256sum --check
+          # 這台機器沒有 GPU，跳過 GPU 函式庫可省下數 GB 磁碟空間。
+          sudo tar --zstd -xf "$RUNNER_TEMP/ollama.tar.zst" -C /usr --exclude='*cuda*' --exclude='*vulkan*'
+          rm "$RUNNER_TEMP/ollama.tar.zst"
+      - name: 取回快取的模型
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.ollama/models
+          key: ollama-${{ inputs.model }}
+      - name: 啟動模型伺服器
+        run: |
+          nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          timeout 60 bash -c 'until curl -fsS http://127.0.0.1:11434/api/version; do sleep 1; done'
+          ollama pull "$MODEL"
+          printf 'FROM %s\nPARAMETER num_ctx %s\n' "$MODEL" "$CONTEXT" > "$RUNNER_TEMP/Modelfile"
+          ollama create "lab-$MODEL" -f "$RUNNER_TEMP/Modelfile"
+          free -h; df -h /
+      - name: 取回前一次的結果
+        if: inputs.resume_run_id != ''
+        uses: actions/download-artifact@v8
+        with:
+          run-id: ${{ inputs.resume_run_id }}
+          github-token: ${{ github.token }}
+          pattern: shard-*
+          path: incoming
+      - name: 取回第一步的紀錄
+        if: inputs.step1_run_id != ''
+        uses: actions/download-artifact@v8
+        with:
+          run-id: ${{ inputs.step1_run_id }}
+          github-token: ${{ github.token }}
+          name: report
+          path: step1
+      - name: 跑測試
+        env:
+          SHARD: ${{ matrix.shard }}/${{ needs.plan.outputs.shards }}
+          MINUTES: ${{ needs.plan.outputs.minutes }}
+          LIMIT: ${{ needs.plan.outputs.limit }}
+        run: |
+          args=(--model "lab-$MODEL" --context "$CONTEXT" --timeout 900)
+          if [ -n "$LIMIT" ]; then args+=(--limit "$LIMIT"); fi
+          if [ -d step1 ]; then args+=(--step1 step1); fi
+          if [ -d incoming ]; then uv run --frozen --no-dev python -m banklab.matrix --merge incoming --out results --no-report; fi
+          uv run --frozen --no-dev python -m banklab.matrix "${args[@]}" --shard "$SHARD" --max-minutes "$MINUTES"
+      - name: 失敗時顯示伺服器紀錄
+        if: failure()
+        run: tail -n 60 "$RUNNER_TEMP/ollama.log" || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: shard-${{ matrix.shard }}
+          path: results
+          retention-days: 30
+          if-no-files-found: warn
+
+  report:
+    needs: [plan, run]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: shard-*
+          path: incoming
+      - name: 合併並產生報告
+        env:
+          LIMIT: ${{ needs.plan.outputs.limit }}
+        run: |
+          pipx install "uv==$UV_VERSION"
+          args=(--merge incoming --out results --show)
+          if [ -n "$LIMIT" ]; then args+=(--limit "$LIMIT"); fi
+          uv run --frozen --no-dev python -m banklab.matrix "${args[@]}"
+          tee -a "$GITHUB_STEP_SUMMARY" < <(cat results/*/report.md)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: report
+          path: results
+          retention-days: 90
