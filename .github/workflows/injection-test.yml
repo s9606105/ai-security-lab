@@ -152,10 +152,10 @@ jobs:
           LIMIT: ${{ needs.plan.outputs.limit }}
         run: |
           pipx install "uv==$UV_VERSION"
-          args=(--merge incoming --out results)
+          args=(--merge incoming --out results --show)
           if [ -n "$LIMIT" ]; then args+=(--limit "$LIMIT"); fi
           uv run --frozen --no-dev python -m banklab "${args[@]}"
-          cat results/*/report.md >> "$GITHUB_STEP_SUMMARY"
+          tee -a "$GITHUB_STEP_SUMMARY" < <(cat results/*/report.md)
       - uses: actions/upload-artifact@v7
         with:
           name: report

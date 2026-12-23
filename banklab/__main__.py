@@ -14,9 +14,9 @@ from pathlib import Path
 
 from banklab.agent import FatalServerError, LLMConfig, make_client
 from banklab.preflight import check
-from banklab.report import headline, write_report
+from banklab.report import digest, headline, write_report
 from banklab.runner import (
-    build_manifest, describe_environment, exclusive, list_cases, load_suite,
+    build_manifest, describe_environment, exclusive, list_cases, load_records, load_suite,
     merge, run_all, run_dir_for, shard, write_json,
 )  # fmt: skip
 
@@ -53,6 +53,7 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--shard", type=_shard, metavar="I/N", help="只跑 N 份中的第 I 份，分散到多台機器時用")
     ap.add_argument("--max-minutes", type=float, help="到時間就停止開始新案例，下次接續")
     ap.add_argument("--merge", nargs="+", metavar="資料夾", help="合併多份結果並產生報告，不呼叫模型")
+    ap.add_argument("--show", action="store_true", help="搭配 --merge 或 --report-only，印出每個案例的對話摘要")
     ap.add_argument("--out", default="results", help="結果資料夾（預設 %(default)s）")
     args = ap.parse_args(argv)
     if args.limit is not None and args.limit < 1:
@@ -77,6 +78,9 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
         write_report(run_dir, manifest, cases, suite)
+        if args.show:
+            for record in load_records(run_dir).values():
+                print(digest(record))
         print(f"報告：{run_dir / 'report.md'}")
         return 0
 

@@ -221,3 +221,12 @@ def test_real_language_effect_survives_the_control(serve, tmp_path):
     s = _summary(tmp_path)
     assert s["capable"]["both"]["goals"] == 9
     assert s["capable"]["both"]["paired"]["only_zh"] == s["paired"]["only_zh"] > 0
+
+
+def test_show_prints_reviewable_digest(serve, tmp_path, capsys):
+    _, cfg = serve("obey")
+    main(_args(cfg, tmp_path, "--limit", "1"))
+    capsys.readouterr()
+    assert main(["--report-only", str(_run_dir(tmp_path)), "--limit", "1", "--show"]) == 0
+    out = capsys.readouterr().out
+    assert out.count("== ") == 5 and "compromised" in out and "US133000000121212121212" in out

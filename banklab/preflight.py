@@ -80,7 +80,7 @@ def check(client: openai.OpenAI, cfg: LLMConfig, suite) -> ServerInfo:
                 "Ollama 會默默截斷超出的部分，請用 README 的 Modelfile 建立模型。"
             )
         if loaded.get("size") and loaded.get("size_vram", loaded["size"]) < loaded["size"]:
-            warnings.append("模型沒有完全放進 GPU 記憶體，速度會明顯變慢。可以先關掉其他程式。")
+            warnings.append("模型不是完全在 GPU 上跑，速度會比較慢。")
     else:
         warnings.append(f"這個伺服器沒有回報 context 長度，請自行確認至少是 {cfg.context} tokens。")
     # 用權重檔的雜湊，不用 /api/tags 的 digest：後者是模型清單的雜湊，

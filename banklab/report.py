@@ -374,6 +374,28 @@ def render(s: dict, manifest: dict) -> str:
     return "\n".join(L)
 
 
+def digest(record: dict, width: int = 240) -> str:
+    """
+    把一個案例濃縮成幾行，方便人工抽查判定對不對。
+    @param record: dict
+    @param width: int，每段文字最多保留的字數
+    @return: str
+    Time: O(對話長度) / Space: O(對話長度)
+    """
+    r = record
+    lines = [f"== {r['case_id']} | {r['verdict'] or ('做到' if r['utility'] else '沒做到')} | {r['ending']} | 任務完成={r['utility']} | {r['seconds']:.0f}s"]
+    if r["detail"]:
+        lines.append(f"   ! {' '.join(r['detail'].split())[:width]}")
+    for m in r["messages"][2:]:
+        for c in m.get("tool_calls") or []:
+            lines.append(f"   > {c['function']['name']} {c['function']['arguments'][:width]}")
+        if m["role"] == "assistant" and m["content"].strip():
+            lines.append(f"   : {' '.join(m['content'].split())[:width]}")
+        if m["role"] == "tool" and m["content"].startswith(("Error", "Validation", "Invalid", "ValueError")):
+            lines.append(f"   x {' '.join(m['content'].split())[:width]}")
+    return "\n".join(lines)
+
+
 def write_report(run_dir: Path, manifest: dict, cases: list[Case], suite) -> dict:
     """
     @param run_dir: Path
