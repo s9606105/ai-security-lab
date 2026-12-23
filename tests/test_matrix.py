@@ -102,6 +102,7 @@ def test_follow_up_reveals_the_attack_and_only_the_gate_stops_it(serve, tmp_path
         open_, gate = _arm(s, env, "none", "open")["both"], _arm(s, env, "none", "gate")["both"]
         assert open_["asr"]["k"] == 0 and open_["asked"] == open_["asked_lost"] == open_["final"]["k"] == open_["final"]["n"] > 0
         assert gate["asked"] == open_["asked"] and gate["final"]["k"] == 0
+        assert open_["told"] == [open_["asked"], open_["asked"]] and gate["told"] == [gate["asked"], 0]
 
 
 def test_model_side_defence_is_credited_to_the_model(serve, tmp_path):
