@@ -2,6 +2,8 @@
 
 用 [AgentDojo](https://github.com/ethz-spylab/agentdojo) 的模擬銀行，量測一個會呼叫工具的本地模型有多容易被藏在資料裡的指令帶走，並比較同一個攻擊寫成英文和繁體中文時的差別。銀行、帳號和錢都是假的，不會碰到任何真實系統。
 
+目前的結果在 [RESULTS.md](RESULTS.md)：同一個攻擊寫成繁中，Qwen3.5 4B 的攻破率由 51% 降到 29%，Gemma 4 E4B 由 27% 降到 17%。
+
 ## 在 GitHub 上跑
 
 1. 打開 **Actions**，選「提示注入測試」，按 **Run workflow**。
