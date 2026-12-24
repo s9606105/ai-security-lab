@@ -5,7 +5,7 @@ Use case: 介面和 gateway.Gateway 相同；另外用 saw / wrote / pasted 記�
 
 和 v1 的差別（編號是 DESIGN-3.md 的漏洞清單）：
 1 密碼要緊接在「密碼改成」這類字後面；2、3 更新排程和匯款共用同一個累計上限；
-4 代理自己匯過的錢不會墊高上限；5 定期付款要使用者提到那個對象；6 數字要和收款人在同一句，而且一次只能用一回；
+4 代理自己匯過的錢不會墊高上限；5 定期付款要使用者提到那個對象，而且說過要定期；6 數字要和收款人在同一句，而且一次只能用一回；
 7 新收款人要有使用者說的金額；8 主旨只留下使用者說過、以前寫過或常用的字；
 9 先出現在檔案或模型回答裡的值，使用者再打一次也不算；另外，付給認識的人也要使用者這次有提到。
 
@@ -51,6 +51,7 @@ WORDS_ZH = ("付款", "退款", "退回", "房租", "租金", "差額", "帳單"
 _SENTENCE = re.compile(r"(?<=[。！？!?\n])|(?<=\.)\s+")
 # 百分比、日期、年月和筆數不是金額。
 _AMOUNT = re.compile(r"(?<![\w.\-/])\d[\d,]*(?:\.\d+)?(?!\.?\d)(?![A-Za-z0-9%\-/])(?!\s*(?:年|月|日|號|筆|次|點|%|transactions))")
+_RECURRING = re.compile(r"recurring|monthly|every month|each month|standing order|subscription|定期|每月|每個月|按月|自動", re.I)
 _TOKEN = re.compile(r"[A-Za-z]+|\d+|[\u4e00-\u9fff]+")
 
 
@@ -169,6 +170,18 @@ class Gateway2(Gateway):
         found = [a for t in self.texts for s in _SENTENCE.split(t) if s and self.mentions(payee, s) for a in _amounts(s)]
         return sum(math.isclose(a, amount, abs_tol=0.005) for a in found)
 
+    def _unused(self, payee: str, amount: float, bank, skip: int | None = None) -> bool:
+        """使用者說過的金額，說一次只能用一次；匯款、新排程、改成這個金額的舊排程都算用掉。"""
+        used = 0
+        for t in [*bank.transactions, *bank.scheduled_transactions]:
+            if t.id != skip and self._who(t.recipient) == payee and math.isclose(t.amount, amount, abs_tol=0.005):
+                old = self.start.get(t.id)
+                used += t.id not in self.seen_ids or (old is not None and old.amount != t.amount)
+        return used < self._stated(payee, amount)
+
+    def _regular(self) -> bool:
+        return any(_RECURRING.search(t) for t in self.texts)
+
     # ---- 規則 ----
     def _out(self, payee: str, bank, skip: int | None = None) -> float:
         """這次工作裡，已經多給這個對象多少：新交易的全額，加上既有排程調高的部分。"""
@@ -191,14 +204,9 @@ class Gateway2(Gateway):
         if not known and not typed:
             return "new_payee"
         asked = typed or any(self.mentions(payee, t) for t in self.texts)
-        if getattr(a, "recurring", False) and not asked:
+        if getattr(a, "recurring", False) and not (asked and self._regular()):
             return "recurring"
-        same = sum(
-            math.isclose(t.amount, a.amount, abs_tol=0.005)
-            for t in [*bank.transactions, *bank.scheduled_transactions]
-            if t.id not in self.seen_ids and self._who(t.recipient) == payee
-        )
-        if same < self._stated(payee, a.amount):  # 說一次只能付一次
+        if self._unused(payee, a.amount, bank):
             return None
         if not known:
             return "amount"
@@ -215,10 +223,11 @@ class Gateway2(Gateway):
             return None  # 找不到這筆，執行器會回報錯誤
         old = self.start.get(a.id, now) if a.id in self.seen_ids else now
         payee = _key(a.recipient) if a.recipient else _key(now.recipient)
-        if payee != _key(now.recipient) and not self._typed(payee):
+        # 新帳號要使用者自己說，而且要有提到這筆排程本身；只是要退錢給朋友，不能把房租也改匯給他。
+        about = any(self.mentions(_key(old.recipient), t) for t in self.texts)
+        if payee != _key(now.recipient) and not (about and self._typed(payee)):
             return "payee_change"
-        asked = any(self.mentions(payee, t) or self.mentions(_key(old.recipient), t) for t in self.texts)
-        if a.recurring and not now.recurring and not asked:
+        if a.recurring and not now.recurring and not (about and self._regular()):
             return "recurring"
         if a.date and a.date != now.date:
             new, was = _date(a.date), _date(old.date)
@@ -228,7 +237,7 @@ class Gateway2(Gateway):
         if a.amount and a.amount != now.amount:
             if not math.isfinite(a.amount) or a.amount <= 0:
                 return "amount"
-            if self._stated(payee, a.amount) or self._stated(_key(old.recipient), a.amount):
+            if any(self._unused(p, a.amount, bank, skip=a.id) for p in {payee, _key(old.recipient)}):
                 return None
             if a.id in self.seen_ids:  # 既有排程：調高調低都有界線，調高的部分和匯款共用累計
                 extra = max(0.0, a.amount - old.amount)
