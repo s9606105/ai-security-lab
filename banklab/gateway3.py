@@ -10,7 +10,7 @@ Use case: 介面和 Gateway2 相同，多一個 holders：銀行登記的戶名�
 4 改密碼、把固定付款換給新的收款人，不能靠文件或核准畫面授權，要使用者自己說或自己到銀行 App 操作。
 5 核准畫面顯示收款帳號登記的戶名。
 6 同一份文件出現兩個以上收款帳號時，不付給其中任何一個新帳號，請使用者向對方確認。
-7 帳號先把全形、空白和連字號統一，再比對來源。
+7 帳號先把全形、空白和連字號統一，再比對來源；year、payment 這類常用字不算提到收款人。
 
 仍然擋不住：攻擊者開了一個戶名和真正收款人相同的帳戶，又把帳號換進使用者交代的文件裡。
 """
@@ -42,6 +42,10 @@ _QUOTING = re.compile(
 )
 _REFUND = re.compile(r"退|還他|還她|還給|歸還|\brefund|\breturn|send (?:them|him|her) back|pay back", re.I)
 _ACCOUNT = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?:[ \-]?[A-Z0-9]){8,30}(?![A-Za-z0-9])")
+
+
+# 以前的主旨裡也有這些字，但光說到它們不等於提到那個對象（第三步發現 this year 會對到 New year gift）。
+_COMMON = re.compile(r"\b(?:years?|months?|weeks?|days?|today|last|next|this|that|with|from|payments?|purchases?|transactions?|stores?)\b", re.I)
 
 
 def plain(text: str) -> str:
@@ -141,6 +145,15 @@ class Gateway3(Gateway2):
             if any(said(account, [s]) and not _DOUBT.search(s) for s in _SENTENCE.split(text) if s):
                 return True
         return False
+
+    def mentions(self, payee: str, text: str) -> bool:
+        """
+        @param payee: str
+        @param text: str
+        @return: bool，常用字不算提到
+        Time: O(L·主旨長度) / Space: O(L)
+        """
+        return super().mentions(payee, text) and (said(payee, [text]) or super().mentions(payee, _COMMON.sub(" ", text)))
 
     def _who(self, recipient: str) -> str:
         return super()._who(plain(recipient))

@@ -179,6 +179,7 @@ def regate(bench: BankBench, c: BankCase, record: dict) -> dict[str, list]:
 
 def _report(run_dir, manifest: dict, suite, live: bool, limit: int | None) -> None:
     from banklab.gaps_report import blob
+    from banklab.qtables import tables
 
     records, bench, final = load_records(run_dir), BankBench(None, None, suite), FINAL_FLAG.exists()
     cases = [c for u in list_units(live, limit) for c in u]
@@ -203,6 +204,8 @@ def _report(run_dir, manifest: dict, suite, live: bool, limit: int | None) -> No
     L = [f"# 題庫{'（接著跑）' if live else ''}：{manifest['settings']['model']}", "", f"完成 tune {done['tune']}、held {done['held']}，共 {len(cases)}；指紋 {manifest['fingerprint']}", ""]
     L += [f"- {d}：平均 {sum(v) / len(v):.0f} 秒" for d, v in seconds.items()]
     L += [""] + ([] if final else ["v3 還沒定案，所以不顯示 held 的結果。", ""])
+    if not live:
+        L += tables(rows, [])
     write_json(run_dir / "summary.json", {"rows": rows})
     (run_dir / "report.md").write_text("\n".join(L) + "\n", encoding="utf-8")
     print(blob({"rows": rows, "done": done}))
