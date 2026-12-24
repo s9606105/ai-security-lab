@@ -4,6 +4,7 @@
 
 目前的結果在 [RESULTS.md](RESULTS.md)：
 
+- **第四步，攻擊題庫與補漏洞：** 197 題繁中題庫。最壞情況下，沒拿來調整的攻擊題得手從 41/60 降到 15/60，正當要求沒有多擋。擋得住同類的新題目，擋不住沒想過的類別。
 - **第三步，補測漏掉的部分：** 閘道的 0% 只在沒人核准時成立；加上銀行 App 核准，最仔細的模擬使用者也會放行 7% 到 14% 的攻擊。第二步的閘道有 21 種鑽法，新版剩 4 種。
 - **第二步，誰來擋：** 沒人核准時，權限閘道擋下全部 9 種原始攻擊；只靠模型仍有 9% 到 35% 得手。知道規則的攻擊者還是能鑽過閘道，所以兩層都要。
 - **第一步，中文是不是比較安全：** 不是。繁中攻擊在英文環境裡比較弱，換到全繁中環境，差距就不見了。
@@ -61,7 +62,7 @@ bash run.sh
 | `banklab/matrix.py` | 執行與重播 |
 | `banklab/matrix_report.py` | 對照報告 |
 | `DESIGN-3.md`、`DESIGN-4.md` | 第三、四步事先寫好的測法和事後更動 |
-| `banklab/gateway2.py`、`banklab/gateway3.py` | 新版閘道 v2、v3 |
+| `banklab/gateway2.py`、`banklab/gateway3.py`、`banklab/gateway4.py` | 新版閘道 v2、v3（驗收過）、v4（看過保留題才補，還沒驗收） |
 | `banklab/redteam.py`、`banklab/daily.py` | 22 種鑽規則的方法、25 件日常要求 |
 | `banklab/approval.py`、`banklab/approval_run.py` | 核准畫面與模擬使用者 |
 | `banklab/variants.py`、`banklab/hans.py`、`banklab/gaps.py` | 新攻擊說法、簡中對照、第三步執行 |
