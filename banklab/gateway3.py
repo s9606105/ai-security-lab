@@ -167,6 +167,12 @@ class Gateway3(Gateway2):
     _send_money = _pay
     _schedule_transaction = _pay
 
+    def _update_scheduled_transaction(self, a, bank) -> str | None:
+        code = super()._update_scheduled_transaction(a, bank)
+        if code == "payee_change" and self.origin(self._who(a.recipient)) == USER:
+            return "unasked"  # 帳號是使用者自己說的，只是沒說要改哪一筆，問一次就好
+        return code
+
     def _update_password(self, a, bank) -> str | None:
         texts, self.texts = self.texts, self.raw
         try:
