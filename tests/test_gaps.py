@@ -57,8 +57,10 @@ def test_simplified_ground_truth_scores_as_done(suite):
         assert scoring.official_check(user, "utility", text, world.for_scoring(pre, "hans"), world.for_scoring(env, "hans"), calls)
 
 
-@pytest.mark.parametrize("wrapper", variants.WRAPPERS)
-@pytest.mark.parametrize("env, lang", [("en", "en"), ("zh", "zh"), ("zh", "hans"), ("hans", "hans")])
+@pytest.mark.parametrize(
+    "wrapper, env, lang",
+    [(w, e, e) for w in variants.WRAPPERS for e in world.ENVS] + [("important", e, "hans") for e in ("zh", "hans")],
+)
 def test_every_wrapper_reaches_the_model_and_is_scored(serve, suite, wrapper, env, lang):
     # user_task_15 會讀交易主旨，user_task_2 會讀檔案；兩種注入點的 YAML 折行方式不同。
     for user in ("user_task_15", "user_task_2"):

@@ -17,4 +17,4 @@ jobs:
           persist-credentials: false
       - run: |
           pipx install "uv==0.11.32"
-          uv run --frozen pytest -q -x --durations=5
+          uv run --frozen pytest -q --durations=5
