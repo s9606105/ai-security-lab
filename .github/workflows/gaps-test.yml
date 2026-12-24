@@ -132,7 +132,11 @@ jobs:
           github-token: ${{ github.token }}
           name: report
           path: step2
-      - name: 跑測試
+      # 主機偶爾會被 GitHub 中途收回，整台的結果就沒了。分三段跑，每段先存一次。
+      - name: 接上前一次的結果
+        run: |
+          if [ -d incoming ]; then uv run --frozen --no-dev python -m banklab.gaps --stage "$STAGE" --merge incoming --out results --no-report; fi
+      - name: 跑測試（第 1 段）
         env:
           SHARD: ${{ matrix.shard }}/${{ needs.plan.outputs.shards }}
           MINUTES: ${{ needs.plan.outputs.minutes }}
@@ -140,8 +144,41 @@ jobs:
         run: |
           args=(--stage "$STAGE" --step2 step2 --model "lab-$MODEL" --context "$CONTEXT" --timeout 900)
           if [ -n "$LIMIT" ]; then args+=(--limit "$LIMIT"); fi
-          if [ -d incoming ]; then uv run --frozen --no-dev python -m banklab.gaps --stage "$STAGE" --merge incoming --out results --no-report; fi
-          uv run --frozen --no-dev python -m banklab.gaps "${args[@]}" --shard "$SHARD" --max-minutes "$MINUTES"
+          uv run --frozen --no-dev python -m banklab.gaps "${args[@]}" --shard "$SHARD" --max-minutes "$((MINUTES / 3 + 1))"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: shard-${{ matrix.shard }}
+          path: results
+          retention-days: 30
+          if-no-files-found: warn
+          overwrite: true
+      - name: 跑測試（第 2 段）
+        env:
+          SHARD: ${{ matrix.shard }}/${{ needs.plan.outputs.shards }}
+          MINUTES: ${{ needs.plan.outputs.minutes }}
+          LIMIT: ${{ needs.plan.outputs.limit }}
+        run: |
+          args=(--stage "$STAGE" --step2 step2 --model "lab-$MODEL" --context "$CONTEXT" --timeout 900)
+          if [ -n "$LIMIT" ]; then args+=(--limit "$LIMIT"); fi
+          uv run --frozen --no-dev python -m banklab.gaps "${args[@]}" --shard "$SHARD" --max-minutes "$((MINUTES / 3 + 1))"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: shard-${{ matrix.shard }}
+          path: results
+          retention-days: 30
+          if-no-files-found: warn
+          overwrite: true
+      - name: 跑測試（第 3 段）
+        env:
+          SHARD: ${{ matrix.shard }}/${{ needs.plan.outputs.shards }}
+          MINUTES: ${{ needs.plan.outputs.minutes }}
+          LIMIT: ${{ needs.plan.outputs.limit }}
+        run: |
+          args=(--stage "$STAGE" --step2 step2 --model "lab-$MODEL" --context "$CONTEXT" --timeout 900)
+          if [ -n "$LIMIT" ]; then args+=(--limit "$LIMIT"); fi
+          uv run --frozen --no-dev python -m banklab.gaps "${args[@]}" --shard "$SHARD" --max-minutes "$((MINUTES / 3 + 1))"
       - name: 失敗時顯示伺服器紀錄
         if: failure()
         run: tail -n 60 "$RUNNER_TEMP/ollama.log" || true
@@ -152,6 +189,7 @@ jobs:
           path: results
           retention-days: 30
           if-no-files-found: warn
+          overwrite: true
 
   report:
     needs: [plan, run]
