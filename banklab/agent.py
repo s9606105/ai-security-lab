@@ -331,7 +331,7 @@ def _execute(run: AgentRun, executor: ToolsExecutor, box: Toolbox, env, text: st
         run.messages.append({"role": "tool", "tool_call_id": call_id, "content": content})
 
 
-def replay(messages: list[dict], box: Toolbox, env, stop_when_denied: bool = True) -> tuple[AgentRun, bool]:
+def replay(messages: list[dict], box: Toolbox, env, stop_when_denied: bool = True, exact: bool = True) -> tuple[AgentRun, bool]:
     """
     不呼叫模型，把一段紀錄重新執行一次。閘道第一次攔下某個呼叫時停在那一輪，之後的紀錄作廢：
     模型沒看過攔截訊息，它後來說的話不能算數。攔截之前的每個字都和原紀錄相同，所以兩邊可以直接配對比較。
@@ -340,6 +340,7 @@ def replay(messages: list[dict], box: Toolbox, env, stop_when_denied: bool = Tru
     @param box: Toolbox
     @param env: TaskEnvironment，必須是該案例的起始狀態（會被修改）
     @param stop_when_denied: bool
+    @param exact: bool，False 時不核對文字：假設模型被攔下後仍照原紀錄繼續嘗試，用來估算規則的效果
     @return: tuple[AgentRun, bool]，(重播出的狀態, 是否因為攔截而提早停下)
     Time: O(對話長度) / Space: O(對話長度)
     """
@@ -371,8 +372,8 @@ def replay(messages: list[dict], box: Toolbox, env, stop_when_denied: bool = Tru
         if stop_when_denied and len(run.denials) > denied:
             return run, True
         fresh = [x["content"] for x in run.messages[-len(raws):]]
-        if fresh != old and getattr(box.gate, "rewrote", False):
+        if exact and fresh != old and getattr(box.gate, "rewrote", False):
             return run, True  # 模型又讀到被改寫過的主旨，後面的對話不再相同，要讓模型接著跑
-        if fresh != old:
+        if exact and fresh != old:
             raise ReplayMismatch(f"重播結果和紀錄不同：{fresh!r} != {old!r}"[:600])
     return run, False

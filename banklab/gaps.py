@@ -360,7 +360,9 @@ def main(argv: list[str] | None = None) -> int:
     """
     args = parse(argv)
     if args.stage == "approve":
-        raise NotImplementedError("核准關卡還沒寫好")
+        from banklab.approval_run import main as approve
+
+        return approve(args)
     suite = load_suite()
     try:
         if args.merge:

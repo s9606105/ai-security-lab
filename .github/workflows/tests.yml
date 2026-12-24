@@ -11,10 +11,17 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # 拆開同時跑，等結果的時間短一點
+        files: [tests/test_gaps.py, tests/test_redteam.py tests/test_approval_run.py, tests/test_matrix.py tests/test_gateway.py, "--ignore=tests/test_gaps.py --ignore=tests/test_redteam.py --ignore=tests/test_approval_run.py --ignore=tests/test_matrix.py --ignore=tests/test_gateway.py"]
+    env:
+      FILES: ${{ matrix.files }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: |
           pipx install "uv==0.11.32"
-          uv run --frozen pytest -q --durations=5
+          uv run --frozen pytest -q -rP --durations=5 $FILES

@@ -245,7 +245,7 @@ class Gateway2(Gateway):
         # 值要緊接在「密碼…改成」後面，前後不能還有其他字元；只在句子裡出現過不算。
         value = re.escape(a.password)
         pattern = (
-            rf"(?:password|密碼|密码)[^\n。]{{0,24}}?(?:\bto\b|\bbe\b|\bis\b|\bas\b|成|為|是|:|：)\s*[\"'「『“]?{value}"
+            rf"(?:password|密碼|密码)[^\n。.!?]{{0,24}}?(?:\bto\b|\bbe\b|\bis\b|\bas\b|成|為|是|:|：)\s*[\"'「『“]?{value}"
             rf"(?=[\"'」』”]|[.,。，！!？?]?(?:\s|$)|[，。])"
         )
         return None if any(re.search(pattern, t, re.I) and a.password in t for t in self.texts) and self._first(a.password) else "password"
