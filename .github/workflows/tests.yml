@@ -1,0 +1,20 @@
+# 推上來就用假模型跑一次測試，不呼叫真實模型。
+name: 程式測試
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          pipx install "uv==0.11.32"
+          uv run --frozen pytest -q -x --durations=5

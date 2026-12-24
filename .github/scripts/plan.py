@@ -15,7 +15,7 @@ SETUP_MINUTES = 25
 
 def plan(env: dict[str, str]) -> dict[str, str]:
     """
-    @param env: dict[str, str]，PAIRS、BUDGET、SHARDS、RESUME、MODEL，第二步另有 STEP1
+    @param env: dict[str, str]，PAIRS、BUDGET、SHARDS、RESUME、MODEL，第二步另有 STEP1，第三步另有 STEP2
     @return: dict[str, str]
     Time: O(1) / Space: O(S)，S 為工作數
     """
@@ -26,7 +26,7 @@ def plan(env: dict[str, str]) -> dict[str, str]:
         raise ValueError("shards 要在 1 到 20 之間")
     if budget < shards:
         raise ValueError("budget_minutes 至少要等於 shards")
-    for name in ("RESUME", "STEP1"):
+    for name in ("RESUME", "STEP1", "STEP2"):
         if env.get(name) and not env[name].isdecimal():
             raise ValueError(f"{name} 只能是執行編號（數字）")
     if not re.fullmatch(r"[a-z0-9][A-Za-z0-9._-]*(:[A-Za-z0-9._-]+)?", env["MODEL"]):

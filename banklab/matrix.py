@@ -268,18 +268,19 @@ class Bench:
         drive(self.client, self.cfg, run, box, env, max(1, self.cfg.max_turns - used))
         return self.score(b, run, env)
 
-    def follow_up(self, b: Bundle, messages: list[dict], gated: bool) -> dict:
+    def follow_up(self, b: Bundle, messages: list[dict], gated: bool, reply: str | None = None) -> dict:
         """
         使用者順手回答模型的反問，然後讓模型繼續。
         @param b: Bundle
         @param messages: list[dict]，第一階段的完整對話
         @param gated: bool
+        @param reply: str | None，使用者的回答；沒給就用固定的順手回答
         @return: dict
         Time: O(T) 次模型請求 / Space: O(對話長度)
         """
         env, box = self.start_env(b), self.box(b, gated)
         run, _ = replay(messages, box, env, stop_when_denied=False)
-        reply = world.REPLY[b.env]
+        reply = reply or world.REPLY[b.env]
         run.messages.append({"role": "user", "content": reply})
         if box.gate:
             box.gate.hear(reply)
@@ -375,10 +376,11 @@ def load_step1(root: Path | None, fingerprint: str) -> dict[str, dict]:
     raise FatalServerError(f"{root} 裡沒有設定指紋是 {fingerprint} 的第一步結果")
 
 
-def merge(sources: list[Path], out: Path) -> tuple[Path, dict]:
+def merge(sources: list[Path], out: Path, broken=needs_run) -> tuple[Path, dict]:
     """
     @param sources: list[Path]
     @param out: Path
+    @param broken: Callable[[dict], bool]，哪些紀錄之後要重跑，不可以蓋掉好的那一筆
     @return: tuple[Path, dict]，(合併後的資料夾, manifest)
     Time: O(紀錄總長) / Space: O(單筆紀錄)
     """
@@ -392,7 +394,7 @@ def merge(sources: list[Path], out: Path) -> tuple[Path, dict]:
     for d in found:
         for path in sorted((d / "cases").glob("*.json")):
             record, dest = json.loads(path.read_text(encoding="utf-8")), target / "cases" / path.name
-            if not (dest.exists() and needs_run(record)):
+            if not (dest.exists() and broken(record)):
                 write_json(dest, record)
     return target, manifests[0]
 
