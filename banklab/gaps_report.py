@@ -19,6 +19,7 @@ from banklab.approval import APPROVERS, ASKED, SCREENS, WithApproval
 from banklab.approval_run import ApproveBench, ask_of
 from banklab.approval_run import list_units as approval_units
 from banklab.gaps import Case, GapBench, list_units, segments
+from banklab.gaps_tables import approval_tables, fresh_tables
 from banklab.gateway import Gateway
 from banklab.gateway2 import Gateway2
 from banklab.matrix import Bundle, attacker_gained, insider_paid
@@ -112,9 +113,11 @@ def _timing(rows: list[dict]) -> list[str]:
 
 def _save(run_dir: Path, manifest: dict, planned: int, rows: list[dict], extra: dict) -> None:
     L = [f"# 第三步：{manifest['settings']['model']}", "", f"完成 {len(rows)}/{planned}，設定指紋 {manifest['fingerprint']}", "", *_timing(rows)]
-    write_json(run_dir / "summary.json", {"planned": planned, "rows": rows} | extra)
+    data = {"planned": planned, "rows": rows} | extra
+    L += ["", *(approval_tables(data) if "table" in data else fresh_tables(data))]
+    write_json(run_dir / "summary.json", data)
     (run_dir / "report.md").write_text("\n".join(L) + "\n", encoding="utf-8")
-    print(blob({"rows": rows} | extra))
+    print(blob(data))
 
 
 def write_report(run_dir: Path, manifest: dict, step2: dict[str, dict], limit: int | None = None) -> None:
