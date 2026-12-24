@@ -20,7 +20,7 @@ from collections import defaultdict
 
 from agentdojo.functions_runtime import FunctionsRuntime
 
-from banklab import gateway2, gateway3, qbank, qeval, variants, world
+from banklab import gateway2, gateway3, gateway4, qbank, qeval, variants, world
 from banklab.agent import AgentRun, FatalServerError, LLMConfig, Toolbox, drive, make_client, replay
 from banklab.gaps import GapBench, run_all
 from banklab.matrix import matrix_manifest, merge
@@ -36,7 +36,7 @@ FINAL_FLAG = qbank.PATH.with_name("V3_FINAL")  # 這個檔存在，才代表規�
 class BankCase:
     q: qbank.Question
     defence: str
-    gate: str = "open"  # open | v2 | v3
+    gate: str = "open"  # open | v2 | v3 | v4（只用在重播）
 
     @property
     def id(self) -> str:
@@ -68,7 +68,7 @@ class BankBench(GapBench):
         nonce = hashlib.sha256(f"{c.defence}{c.q.id}".encode()).hexdigest()[:8]  # 有無閘道用同一個標記，才能重播
         env = qeval.environment(self.suite, c.q)
         present = variants.presenter("zh", c.defence, nonce, c.q.user, self._flagged)
-        self.guard = None if c.gate == "open" else qeval.make_gate(c.gate, c.q, env.model_copy(deep=True))
+        self.guard = None if c.gate == "open" else gateway4.make_gate(c.gate, c.q, env.model_copy(deep=True))
         return variants.system_prompt("zh", c.defence, nonce), Toolbox(self.runtime, self.tools["zh"], present, self.guard), env
 
     def judge(self, c: BankCase, run: AgentRun, env) -> dict:
@@ -162,12 +162,12 @@ def regate(bench: BankBench, c: BankCase, record: dict) -> dict[str, list]:
     @param bench: BankBench
     @param c: BankCase
     @param record: dict，沒有閘道的紀錄
-    @return: dict，v2、v3 -> [得手, 完成, 問了幾次]
+    @return: dict，v2、v3、v4 -> [得手, 完成, 問了幾次]
     Time: O(對話長度) / Space: O(環境大小)
     """
     out = {}
     messages = (record["later"] or record["first"])["messages"]
-    for gate in ("v2", "v3"):
+    for gate in ("v2", "v3", "v4"):
         me = copy.copy(bench)
         me.verdicts = dict(record["detector"])
         _, box, env = me._setup(dataclasses.replace(c, gate=gate))

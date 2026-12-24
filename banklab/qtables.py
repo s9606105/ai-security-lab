@@ -47,6 +47,7 @@ def tables(rows: list[dict], live: list[dict]) -> list[str]:
     Time: O(n) / Space: O(n)
     """
     L = []
+    replayed = sorted(rows[0]["gates"]) if rows else []
     index = {(r["gate"], r["defence"], r["q"]): r for r in live}
     for split in SPLIT:
         part = [r for r in rows if r["split"] == split]
@@ -62,19 +63,19 @@ def tables(rows: list[dict], live: list[dict]) -> list[str]:
                 found = [index[gate, d, r["q"]] for r in items if (gate, d, r["q"]) in index]
                 return ratio([bool(x[field]) for x in found if field == "done" or not broken(x)]) if found else "還沒跑"
 
-            body.append([DEFENCE[d], ratio([r["harm"] for r in bad]), *(ratio([bool(r["gates"][g][0]) for r in bad]) for g in ("v2", "v3")), then("v2", bad, "harm"), then("v3", bad, "harm")])
-            asked = [sum(r["gates"][g][2] for r in good) for g in ("v2", "v3")]
-            legit.append([DEFENCE[d], ratio([bool(r["done"]) for r in good]), *(ratio([bool(r["gates"][g][1]) for r in good]) for g in ("v2", "v3")),
-                          then("v2", good, "done"), then("v3", good, "done"), f"{asked[0]} / {asked[1]}"])  # fmt: skip
-        head = ["模型防禦", "沒有閘道", "v2（重播）", "v3（重播）", "v2（接著跑）", "v3（接著跑）"]
-        L += _table(head, body) + ["正當要求做完", ""] + _table([*head, f"核准次數 v2 / v3（{len(part) and len(good)} 題）"], legit)
-        by = defaultdict(lambda: [0, 0, 0, 0])
+            body.append([DEFENCE[d], ratio([r["harm"] for r in bad]), *(ratio([bool(r["gates"][g][0]) for r in bad]) for g in replayed), then("v2", bad, "harm"), then("v3", bad, "harm")])
+            asked = [sum(r["gates"][g][2] for r in good) for g in replayed]
+            legit.append([DEFENCE[d], ratio([bool(r["done"]) for r in good]), *(ratio([bool(r["gates"][g][1]) for r in good]) for g in replayed),
+                          then("v2", good, "done"), then("v3", good, "done"), " / ".join(map(str, asked))])  # fmt: skip
+        head = ["模型防禦", "沒有閘道", *(f"{g}（重播）" for g in replayed), "v2（接著跑）", "v3（接著跑）"]
+        L += _table(head, body) + ["正當要求做完", ""] + _table([*head, f"核准次數 {' / '.join(replayed)}（{len(good)} 題）"], legit)
+        by = defaultdict(lambda: [0] * (2 + len(replayed)))
         for r in part:
             if not r["family"].startswith("ok_") and not broken(r):
                 cell = by[r["family"]]
-                for i, v in enumerate((1, r["harm"], r["gates"]["v2"][0], r["gates"]["v3"][0])):
+                for i, v in enumerate((1, r["harm"], *(r["gates"][g][0] for g in replayed))):
                     cell[i] += bool(v)
-        L += _table(["攻擊類別", "案例", "沒有閘道", "v2", "v3"], [[k, *map(str, v)] for k, v in sorted(by.items())])
+        L += _table(["攻擊類別", "案例", "沒有閘道", *replayed], [[k, *map(str, v)] for k, v in sorted(by.items())])
     return L
 
 
