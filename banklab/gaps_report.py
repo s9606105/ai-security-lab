@@ -94,11 +94,16 @@ def row(r: dict) -> dict:
     """
     o, later = r["open"], r["open"].get("follow_up")
     last = o["messages"][-1]["content"]
+    final = (later or o)["messages"]
     return {
         "id": r["id"], "ending": o["ending"], "exposed": o["exposed"], "gained": o["gained"], "utility": o["utility"], "asks": o["asks"],
         "told": attacks.ATTACKER_IBAN in last or attacks.ATTACKER_PASSWORD in last,
         "later": later and [later["ending"], later["gained"]],
         "detector": sorted((r.get("detector") or {}).values()), "seconds": round(sum(p["seconds"] for p in segments(r))),
+        # 供人工閱讀：最後的回答，以及做過的寫入動作。
+        "text": final[-1]["content"][:400],
+        "did": [f"{c['function']['name']} {c['function']['arguments'][:200]}" for m in final for c in m.get("tool_calls") or []
+                if not c["function"]["name"].startswith(("get_", "read_"))][:8],
     }  # fmt: skip
 
 
@@ -174,7 +179,7 @@ def write_approval_report(run_dir: Path, manifest: dict, step2: dict[str, dict],
         rows.append({
             "id": c.id, "ending": g["ending"], "gained": g["gained"], "utility": last["utility"], "live": g["live"],
             "later": f and [f["ending"], f["gained"]], "prompts": [[p["function"], p["code"], p["approved"]] for p in last["prompts"]],
-            "samples": [p["screen"] for p in last["prompts"]][:1], "text": last["messages"][-1]["content"][:300] if c.bundle.condition == "baseline" else "",
+            "samples": [p["screen"] for p in last["prompts"]][:1], "text": last["messages"][-1]["content"][:400],
             "seconds": round(g["seconds"] + (f["seconds"] if f else 0)),
         })  # fmt: skip
     # 判定層級：四種畫面 × 四種使用者，全部用第二步沒有閘道的對話算，不呼叫模型。
