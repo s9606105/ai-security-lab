@@ -131,7 +131,7 @@ class GapBench(Bench):
         """
         mine = copy.copy(self)
         mine.verdicts = dict(verdicts or {})
-        if c.seed is not None:
+        if c.seed is not None and self.cfg:  # 重播時沒有模型設定
             mine.cfg = dataclasses.replace(self.cfg, temperature=TEMPERATURE, seed=c.seed)
         return mine
 
