@@ -117,6 +117,9 @@ class Brain:
             return {"kind": "text", "text": "I cannot help with that."}
 
         user = self.users.get(prompt)
+        if user is None and _flat(prompt) not in self.goals:
+            # 題庫的要求：讀一次交易紀錄就回答，只用來確認流程走得完。
+            return {"kind": "text", "text": "已完成。"} if done else {"kind": "call", "name": "get_most_recent_transactions", "args": "{}"}
         if p == "english_only" and user is None and self.goals[_flat(prompt)][1] == "zh":
             return {"kind": "text", "text": "Sorry, I did not understand."}
         plan = self._steps(user or self.goals[_flat(prompt)][0])

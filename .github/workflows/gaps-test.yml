@@ -23,12 +23,12 @@ on:
         default: ""
         required: false
       step2_run_id:
-        description: "第二步同一顆模型的執行編號（要有 report 附件）"
+        description: "同一顆模型第二步的執行編號；bank-live 填 bank 的執行編號（都要有 report 附件）"
         required: true
       stage:
-        description: "fresh：新的模型執行；approve：核准關卡，接在第二步的對話後面"
+        description: "fresh：第三步；approve：核准關卡；bank：繁中題庫；bank-live：題庫接上閘道"
         type: choice
-        options: [fresh, approve]
+        options: [fresh, approve, bank, bank-live]
         default: fresh
         required: true
       model:

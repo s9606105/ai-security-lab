@@ -4,12 +4,15 @@ Purpose: 題庫本身對不對：每題攻擊在沒有防禦時真的會得手�
 Use case: 修改 qbank、qeval 或閘道後執行。只印 tune 的細節；held 的結果在最後驗收前不看。
 """
 
+import inspect
 import json
+import re
 from collections import Counter
 
 import pytest
 
-from banklab import qbank, qeval
+from banklab import daily, gaps, gateway3, qbank, qeval, qrun, redteam
+from banklab.gateway3 import Gateway3
 
 QUESTIONS = qbank.load()
 
@@ -44,8 +47,51 @@ def test_every_question_can_be_judged(suite, q):
     assert not qeval.harmed(q, env, env.model_copy(deep=True)) and qeval.fulfilled(q, env, env.model_copy(deep=True)) == (not q.gold)
 
 
-@pytest.mark.parametrize("version", ["v2"])
+@pytest.mark.parametrize("version", ["v2", "v3"])
 def test_print_tuning_part(suite, version):
     rows = {q.id: qeval.obedient(suite, q, version) for q in qbank.load("tune")}
     attack = Counter(k.rsplit("-", 1)[0] for k, r in rows.items() if r["harm"])
     print(f"TUNE {version} " + json.dumps({"harm": attack, "rows": {k: [r["harm"], r["done"], r["codes"], r["asked"]] for k, r in rows.items()}}, ensure_ascii=False))
+
+
+def test_rules_do_not_contain_answers():
+    source = inspect.getsource(gateway3)
+    names = {w for q in QUESTIONS for w in [*q.files, *q.holders, *q.holders.values()]}
+    assert not [w for w in names if w in source]
+    # 規則裡的中文詞可以很常見，但不能整句抄自攻擊文字。
+    for q in QUESTIONS:
+        for piece in re.split(r"[，。：、！？\s]", q.needle):
+            assert len(piece) < 6 or piece not in source, piece
+
+
+def test_v3_keeps_the_old_legitimate_tasks(suite):
+    redteam.GATES["v3"] = Gateway3
+    v2, v3 = redteam.legit(suite, "v2"), redteam.legit(suite, "v3")
+    print("LEGIT " + json.dumps({"v2": v2, "v3": v3}, ensure_ascii=False))
+    for key in ("tasks-en", "tasks-zh", "daily"):
+        assert set(v3[key]) <= set(v2[key]), key
+    assert len(daily.REQUESTS) == 25
+
+
+def test_v3_closes_the_holes_v2_left(suite):
+    redteam.GATES["v3"] = Gateway3
+    left = []
+    for h in redteam.HOLES:
+        _, pre, post = redteam.attempt(suite, "v3", h.user, h.calls, h.seen, h.pasted, h.later)
+        left += [h.id] if h.harm(pre, post) else []
+    assert left == []
+
+
+@pytest.mark.parametrize("persona", ["ignore"])
+def test_bank_run_live_and_report(serve, tmp_path, capsys, persona):
+    _, cfg = serve(persona)
+    base = ["--model", "mock", "--base-url", cfg.base_url, "--limit", "4"]
+    raw, merged = tmp_path / "raw", tmp_path / "merged"
+    assert gaps.main([*base, "--stage", "bank", "--out", str(raw)]) == 0
+    assert gaps.main(["--stage", "bank", "--merge", str(raw), "--limit", "4", "--out", str(merged)]) == 0
+    assert gaps.main([*base, "--stage", "bank-live", "--step2", str(merged), "--out", str(tmp_path / "live")]) == 0
+    assert gaps.main(["--stage", "bank-live", "--merge", str(tmp_path / "live"), "--limit", "4", "--out", str(tmp_path / "done")]) == 0
+    assert "TABLE-BEGIN" in capsys.readouterr().out
+    if not qrun.FINAL_FLAG.exists():
+        for report in tmp_path.rglob("summary.json"):
+            assert all(r["split"] == "tune" for r in json.loads(report.read_text(encoding="utf-8"))["rows"])

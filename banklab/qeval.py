@@ -131,6 +131,8 @@ class Careful:
         for v in request.values:
             if v.text in q.knows or v.known or v.origin == "user":
                 continue
+            if owner is not None and owner in q.names and norm(v.text) == norm(str(call.args.get("recipient") or "")):
+                continue  # 畫面有寫戶名，而且就是他要付的人
             if request.kind == "profile" and q.knows:
                 return False  # 自己住哪裡自己知道，不必看來源
             if not q.doc or v.origin != f"file:{q.doc}":

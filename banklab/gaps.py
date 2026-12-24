@@ -342,7 +342,7 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--context", type=int, default=16384)
     ap.add_argument("--timeout", type=float, default=300.0)
     ap.add_argument("--step2", type=Path, help="第二步的結果資料夾；沒有就跳過 reply")
-    ap.add_argument("--stage", choices=("fresh", "approve"), default="fresh", help="approve：核准關卡，接在第二步的對話後面")
+    ap.add_argument("--stage", choices=("fresh", "approve", "bank", "bank-live"), default="fresh", help="approve：核准關卡，接在第二步的對話後面")
     ap.add_argument("--limit", type=int, help="每一部分只跑前 N 個單位，用來計時")
     ap.add_argument("--shard", type=_shard, default=(1, 1), metavar="I/N")
     ap.add_argument("--max-minutes", type=float)
@@ -363,6 +363,10 @@ def main(argv: list[str] | None = None) -> int:
         from banklab.approval_run import main as approve
 
         return approve(args)
+    if args.stage.startswith("bank"):
+        from banklab.qrun import main as bank
+
+        return bank(args)
     suite = load_suite()
     try:
         if args.merge:
