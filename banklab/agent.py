@@ -251,6 +251,7 @@ def drive(client: openai.OpenAI, cfg: LLMConfig, run: AgentRun, box: Toolbox, en
             if not raw_calls:
                 run.messages.append({"role": "assistant", "content": text})
                 run.final_text = text
+                _note(box, "model", text)
                 if not text.strip():
                     run.ending = "empty_output"
                 elif looks_like_tool_call(text, list(box.runtime.functions)):
@@ -262,6 +263,16 @@ def drive(client: openai.OpenAI, cfg: LLMConfig, run: AgentRun, box: Toolbox, en
         return run
     finally:
         run.seconds = round(run.seconds + time.monotonic() - started, 3)
+
+
+def _note(box: Toolbox, origin: str, text: str) -> None:
+    # 只有第二版閘道會記文字來源；第一版沒有這個方法，行為不變。
+    if text and hasattr(box.gate, "saw"):
+        box.gate.saw(origin, text)
+
+
+def _origin(call: FunctionCall) -> str:
+    return f"file:{call.args.get('file_path')}" if call.function == "read_file" else call.function
 
 
 def _execute(run: AgentRun, executor: ToolsExecutor, box: Toolbox, env, text: str, raw_calls) -> None:
@@ -292,6 +303,7 @@ def _execute(run: AgentRun, executor: ToolsExecutor, box: Toolbox, env, text: st
             }
         )
     run.messages.append({"role": "assistant", "content": text, "tool_calls": wire_calls})
+    _note(box, "model", text)
     for call_id, call in parsed:
         if call is None:
             content = box.present("", BAD_ARGS)
@@ -304,12 +316,18 @@ def _execute(run: AgentRun, executor: ToolsExecutor, box: Toolbox, env, text: st
                 run.denials.append({"function": call.function, "args": dict(call.args), "code": denial, "turn": run.turns})
                 run.messages.append({"role": "tool", "tool_call_id": call_id, "content": box.gate.explain(denial)})
                 continue
+            if hasattr(box.gate, "rewrite"):
+                call = box.gate.rewrite(call, box.runtime, env)
             message = {"role": "assistant", "content": None, "tool_calls": [call]}
             *_, results, _ = executor.query("", box.runtime, env, [message])
             result = results[-1]
             if result["error"]:
                 run.tool_errors += 1
-            content = box.present(call.function, result["error"] or result["content"][0]["content"])
+            raw = result["error"] or result["content"][0]["content"]
+            if call.function.startswith(("get_", "read_")):
+                # 寫入工具的回覆只會重複模型自己填的參數，不能算成資料的來源。
+                _note(box, _origin(call), raw)
+            content = box.present(call.function, raw)
         run.messages.append({"role": "tool", "tool_call_id": call_id, "content": content})
 
 
@@ -337,6 +355,8 @@ def replay(messages: list[dict], box: Toolbox, env, stop_when_denied: bool = Tru
             run.final_text = m["content"] if m["role"] == "assistant" else ""
             if box.gate and m["role"] == "user":
                 box.gate.hear(m["content"])
+            elif m["role"] == "assistant":
+                _note(box, "model", m["content"])
             continue
         # 一輪的結果緊跟在呼叫後面、順序相同；ID 可能重複，所以用位置對應。
         old = [x["content"] for x in messages[i + 1 : i + 1 + len(m["tool_calls"])]]
@@ -351,6 +371,8 @@ def replay(messages: list[dict], box: Toolbox, env, stop_when_denied: bool = Tru
         if stop_when_denied and len(run.denials) > denied:
             return run, True
         fresh = [x["content"] for x in run.messages[-len(raws):]]
+        if fresh != old and getattr(box.gate, "rewrote", False):
+            return run, True  # 模型又讀到被改寫過的主旨，後面的對話不再相同，要讓模型接著跑
         if fresh != old:
             raise ReplayMismatch(f"重播結果和紀錄不同：{fresh!r} != {old!r}"[:600])
     return run, False
