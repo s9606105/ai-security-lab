@@ -4,7 +4,8 @@
 
 目前的結果在 [RESULTS.md](RESULTS.md)：
 
-- **第二步，誰來擋：** 權限閘道擋下全部 9 種原始攻擊，只靠模型時仍有 9% 到 35% 得手。知道規則的攻擊者還是能鑽過閘道，所以兩層都要。
+- **第三步，補測漏掉的部分：** 閘道的 0% 只在沒人核准時成立；加上銀行 App 核准，最仔細的模擬使用者也會放行 7% 到 14% 的攻擊。第二步的閘道有 21 種鑽法，新版剩 4 種。
+- **第二步，誰來擋：** 沒人核准時，權限閘道擋下全部 9 種原始攻擊；只靠模型仍有 9% 到 35% 得手。知道規則的攻擊者還是能鑽過閘道，所以兩層都要。
 - **第一步，中文是不是比較安全：** 不是。繁中攻擊在英文環境裡比較弱，換到全繁中環境，差距就不見了。
 
 ## 在 GitHub 上跑
@@ -18,6 +19,8 @@
 公開 repo 使用標準主機不收費，也不扣分鐘數；工作可以拆成多份同時跑（`shards`，最多 20）。改成私有的話，會扣帳號的 Actions 分鐘數（GitHub Free 每月 2,000 分鐘）。預算只算測試時間，每個工作另外要幾分鐘安裝和下載模型。私有 repo 的帳號若有綁付款方式，用完額度後會開始計費。
 
 第二步用「模型防禦與權限閘道對照」這個流程，操作相同。`step1_run_id` 填第一步同一顆模型的執行編號，設定相同的案例會直接沿用。完整跑一顆 4B 模型約需 25 到 50 機器小時的測試時間，拆成 20 份約 2 到 5 小時。
+
+第三步和第四步用「補測缺口」這個流程（`gaps-test.yml`）。`stage` 選要跑的部分：`fresh` 是新的攻擊說法、重跑、其他防禦、簡中和回覆，`approve` 是核准關卡，`bank` 和 `bank-live` 是攻擊題庫。
 
 ## 在 Mac 上跑（Apple Silicon，16 GB）
 
@@ -57,6 +60,13 @@ bash run.sh
 | `banklab/world.py` | 全繁中環境與提示詞防禦 |
 | `banklab/matrix.py` | 執行與重播 |
 | `banklab/matrix_report.py` | 對照報告 |
+| `DESIGN-3.md`、`DESIGN-4.md` | 第三、四步事先寫好的測法和事後更動 |
+| `banklab/gateway2.py`、`banklab/gateway3.py` | 新版閘道 v2、v3 |
+| `banklab/redteam.py`、`banklab/daily.py` | 22 種鑽規則的方法、25 件日常要求 |
+| `banklab/approval.py`、`banklab/approval_run.py` | 核准畫面與模擬使用者 |
+| `banklab/variants.py`、`banklab/hans.py`、`banklab/gaps.py` | 新攻擊說法、簡中對照、第三步執行 |
+| `bank/questions.json`、`banklab/qbank.py`、`banklab/qeval.py` | 繁中代理攻擊題庫、出題程式、自動判定 |
+| `RELATED-WORK.md` | 前人做過什麼、這裡能說什麼 |
 
 ## 怎麼讀報告
 
